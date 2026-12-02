@@ -1,0 +1,594 @@
+# OptiKoi grader configuration - every rule carries a source tag so it can be explained and defended.
+#
+# IMPORTANT: the sources give QUALITATIVE rules ("red should reach down the sides", "no sumi on a Sanke head").
+# Every NUMBER below (percentages, cut-offs, weights) is a starting value chosen by the project team and is
+# still to be calibrated on real camera images. The sources never state these numbers.
+#
+# basis  source  = the source states this rule directly (the number is still ours)
+#        adapted = the source states it qualitatively; we chose how to measure it
+#        design  = our own decision, no direct source
+#
+# How rules work:
+#   gates:  if ALL conditions of a gate are true -> Cull
+#   scores: a measured feature becomes 0..1 through a trapezoid [a, b, c, d]:
+#             0 at/below a, rising to 1 at b, 1 until c, falling to 0 at d.
+#             "higher is better": [a, b, .inf, .inf]     "lower is better": [-.inf, -.inf, c, d]
+#   The weights of each variety's score rules add up to 1.0 (checked when the file is loaded).
+#   Lateral features (lat_off, span) assume a consistent camera view (top-down or constant side view).
+
+sources:
+  S1:
+    title: "各个品种锦鲤水花鱼苗筛选挑选要点讲解 (selection points for each koi variety, fry stage)"
+    author: "not named (reposted on a NetEase user-content account)"
+    date: "2017-07-01"
+    url: "https://www.163.com/dy/article/CO7IAKTU0525E58R.html"
+    caveat: "Written for newly hatched fry; no original author or book named. Used for cull rules and the colour-quality summary."
+  S2:
+    title: "Peer Into the Future for Show-Winning Koi!"
+    author: "Shane Stefek, POND Trade Magazine"
+    date: "2015-12-30"
+    url: "https://www.pondtrademag.com/peer-future-show-winning-koi/"
+    caveat: "Written for buyers of tosai; trade article, not peer-reviewed."
+  S3:
+    title: "Language of Koi: How to Choose the Right Koi"
+    author: "POND Trade Magazine (dealer-written series)"
+    date: "n/a"
+    url: "https://www.pondtrademag.com/language-of-koi-how-to-choose-the-right-koi/"
+    caveat: "General buyer guide; trade article."
+  S4:
+    title: "Black Beauties: The unique traits and varieties of Utsurimono"
+    author: "Taro Kodama, POND Trade Magazine"
+    date: "2013-09-01"
+    url: "https://www.pondtrademag.com/black-beauties-the-unique-traits-and-varieties-of-utsurimono/"
+    caveat: "Gives appreciation points, not cull rules; trade article."
+  S5:
+    title: "Language of Koi: Asagi and Shusui (the Blue Koi)"
+    author: "POND Trade Magazine (dealer-written series)"
+    date: "2011-01-01"
+    url: "https://www.pondtrademag.com/language-of-koi-asagi-and-shusui-the-blue-koi/"
+    caveat: "Describes adult Asagi; net pattern is not yet clear on tosai."
+  S6:
+    title: "Guide to Utsurimono Koi (Facts and Pics)"
+    author: "Pond Informer (hobby website)"
+    date: "n/a"
+    url: "https://pondinformer.com/?p=13030"
+    caveat: "LOW CONFIDENCE hobby site. Only used for the rough sumi share of modern Utsuri; verify before relying on it."
+  S7:
+    title: "Essential Language for Describing Koi"
+    author: "POND Trade Magazine"
+    date: "2020-12-31"
+    url: "https://www.pondtrademag.com/language-of-koi-essential-lingo-for-describing-pond-koi/"
+    caveat: "Glossary-style article; used only for the clean-head point on Asagi."
+  S8:
+    title: "Koi evaluation criteria (Fishes, vol. 7, no. 4, 158)"
+    author: "MDPI, peer-reviewed"
+    date: "2022"
+    url: "https://www.mdpi.com/2410-3888/7/4/158"
+    caveat: "Reports body shape 50%, colour 20%, pattern, gracefulness and dignity 10% each. Show-judging weights, not tosai culling."
+  S9:
+    title: "Language of Koi: Gosanke - The Big Three in the Koi World"
+    author: "POND Trade Magazine (dealer-written series)"
+    date: "n/a"
+    url: "https://www.pondtrademag.com/language-of-koi-gosanke-the-big-three-in-the-koi-world/"
+    caveat: "Used for the idea that a Sanke is judged as a Kohaku first."
+  S10:
+    title: "A Beautiful Combination of Blue and Red Colors on the Asagi Koi"
+    author: "Bekoi Farm (farm blog)"
+    date: "n/a"
+    url: "https://bekoifarm.co.id/?p=18391"
+    caveat: "LOW CONFIDENCE farm blog. Only used to justify lenient Asagi thresholds at tosai age."
+
+colours:                 # OpenCV HSV: H 0-179, S and V 0-255
+  red:   {h_low: 12, h_high: 168, s_min: 90, v_min: 80}
+  white: {s_max: 50, v_min: 150}
+  black: {v_max: 60}
+  blue:  {h_min: 85, h_max: 130, s_min: 40, v_min: 61}    # keep v_min > black v_max
+
+min_blob_px: 15          # ignore specks smaller than this
+small_blob_frac: 0.004   # patches smaller than this fraction of the body count as small spots
+tail_start: 0.85         # the last 15% of the body before the tail base counts as the tail end
+
+weights: {pattern: 0.7, proportion: 0.3}
+weights_note: "Design choice. S1 says colour and pattern are about 50-60% of quality and S8 gives body shape 50%; our proportion score only measures head ratio, one part of body quality. To be tested at 70/30, 60/40 and 50/50."
+grades:  {A: 0.75, B: 0.50}      # total >= A -> A, >= B -> B, else Cull
+
+proportion:                  # read by pipeline.py (single source of truth)
+  # ratio = whole length (snout -> head_end -> midpoint -> tail base, tail fin excluded) / head length (snout -> head_end)
+  # head : whole length = 1:4  ->  ratio 4
+  ratio_range: [4.0, 5.0]    # full proportion score inside this range
+  tolerance: 1.5             # score falls linearly to 0 this far outside the range
+  plausible_range: [2.5, 8.0]  # outside this the keypoints are assumed wrong -> RECAPTURE
+  kpt_conf_min: 0.5          # every keypoint must be at least this confident, else RECAPTURE
+  straight_min: 0.90         # snout->tail base straight distance / path length; lower = bent fish -> RECAPTURE
+  source: S1
+  basis: source
+  note: "Head : whole length to the tail base should be 1:4 to 1:5, i.e. whole length / head length = 4 to 5 (S1 summary; ordinary carp 1:3-3.5). The tail fin is not included. Calculated in pipeline.py; full marks inside the range, falling to 0 at 1.5 outside it."
+
+feature_help:
+  cov: "share of the body covered"
+  head_cov: "share of the head area covered"
+  trunk_cov: "share of the rest of the body covered"
+  t_off: "how far the colour sits from the middle of the body along its length (0 = centred)"
+  lat_off: "how far the colour sits to one side (0 = balanced left and right)"
+  small_blobs: "number of small scattered spots"
+  edge: "sharpness of the colour edges"
+  span: "how far the colour reaches down both sides of the body"
+  tail_cov: "share of the tail end of the body covered"
+  depth: "colour intensity (red: how saturated, black: how dark)"
+  purity: "how clean the white is (low = yellow or cream tint)"
+
+not_implemented:
+  - "Deformities (S1 Kohaku rule 2): not reliably detectable from a photo."
+  - "Tancho Kohaku exception to the 20% red rule (S1): not handled."
+  - "Scale net pattern on Asagi (S1, S5): too fine at current camera resolution."
+  - "Red on the belly of Asagi (S5): not visible from above."
+  - "Motoguro and fin stripes (S4, S1): optional features, too small to measure reliably."
+  - "Skin lustre, deportment (how the fish swims), and development potential: cannot be judged from one photo."
+  - "Rules based on days after hatching (S1): do not apply to tosai."
+
+varieties:
+
+  kohaku:
+    gates:
+      - id: KO-G1
+        reason: "Red covers less than 20% of the body"
+        source: S1
+        ref: "Kohaku rules 1 and 4"
+        basis: source
+        note: "Plain white or very little red is removed."
+        all: [{feature: red_cov, op: "<", value: 0.20}]
+      - id: KO-G2
+        reason: "Red on the head only, none on the body"
+        source: S1
+        ref: "Kohaku rule 3"
+        basis: source
+        note: "A red head with a white body is removed."
+        all: [{feature: red_head_cov, op: ">", value: 0.30},
+              {feature: red_trunk_cov, op: "<", value: 0.03}]
+      - id: KO-G3
+        reason: "Fully red head without a pattern on the body"
+        source: S1
+        ref: "Kohaku rule 7"
+        basis: adapted
+        note: "The rule allows a hood if the pattern is otherwise complete, so we cull only when the body has little red."
+        all: [{feature: red_head_cov, op: ">", value: 0.90},
+              {feature: red_trunk_cov, op: "<", value: 0.15}]
+      - id: KO-G4
+        reason: "Red pattern pushed strongly to one side"
+        source: S1
+        ref: "Kohaku rule 5"
+        basis: adapted
+        note: "Pattern offset left or right is removed."
+        all: [{feature: red_lat_off, op: ">", value: 0.60}]
+    scores:
+      - id: KO-S1
+        feature: red_cov
+        shape: [0.20, 0.30, 0.60, 0.80]
+        weight: 0.20
+        source: "S1, S2"
+        ref: "S1 rules 4, 11; S2 large patterns"
+        basis: adapted
+        note: "Clear red pattern of a good size; too little or too much red scores lower."
+      - id: KO-S2
+        feature: red_span
+        shape: [0.30, 0.55, .inf, .inf]
+        weight: 0.10
+        source: S2
+        ref: "Pattern below the lateral line"
+        basis: adapted
+        note: "Pattern that reaches down the sides holds its colour as the young fish broadens."
+      - id: KO-S3
+        feature: red_t_off
+        shape: [-.inf, -.inf, 0.15, 0.40]
+        weight: 0.10
+        source: S1
+        ref: "Kohaku rule 5 (front or back)"
+        basis: adapted
+        note: "Pattern should not sit far forward or back. Tolerance is generous because S2 notes red is naturally stronger near the head."
+      - id: KO-S4
+        feature: red_lat_off
+        shape: [-.inf, -.inf, 0.20, 0.60]
+        weight: 0.10
+        source: "S1, S2"
+        ref: "S1 rule 5 and summary (left-right balance); S2 side to side consistency"
+        basis: adapted
+        note: "Red should be balanced between left and right."
+      - id: KO-S5
+        feature: red_small_blobs
+        shape: [-.inf, -.inf, 2, 8]
+        weight: 0.10
+        source: "S1, S2"
+        ref: "S1 rule 6 (gravel red); S2 large patterns, not splotches"
+        basis: adapted
+        note: "Many small scattered red spots lower the score."
+      - id: KO-S6
+        feature: red_edge
+        shape: [0.05, 0.20, .inf, .inf]
+        weight: 0.10
+        source: "S1, S2"
+        ref: "S1 rule 12; S2 defined separation of red and white"
+        basis: adapted
+        note: "Sharp red-white edges. S2 says the head-side edge may still be blurred on tosai, so the weight is kept low."
+      - id: KO-S7
+        feature: red_depth
+        shape: [0.45, 0.70, .inf, .inf]
+        weight: 0.10
+        source: "S1, S2"
+        ref: "S1 summary (scarlet red); S2 deep red"
+        basis: adapted
+        note: "Deep, saturated red scores higher than pale red."
+      - id: KO-S8
+        feature: white_purity
+        shape: [0.30, 0.60, .inf, .inf]
+        weight: 0.10
+        source: "S1, S2"
+        ref: "S1 summary (snow-white base); S2 pure whites"
+        basis: adapted
+        note: "Clean white without a yellow or cream tint."
+      - id: KO-S9
+        feature: white_cov
+        shape: [0.05, 0.15, .inf, .inf]
+        weight: 0.10
+        source: "S1, S2"
+        ref: "S1 rule 1 (remove plain red) conflicts with S2 (solid red babies may develop steps)"
+        basis: adapted
+        note: "Plain red is a SCORE PENALTY here, not a cull rule, because the two sources disagree."
+
+  sanke:
+    gates:
+      - id: SA-G1
+        reason: "Almost no sumi, so this is a Kohaku and not a Sanke"
+        source: S1
+        ref: "Sanke rules 1 and 2"
+        basis: adapted
+        note: "A tosai Sanke whose sumi has not yet appeared is removed; this may be too harsh and must be tested."
+        all: [{feature: black_cov, op: "<", value: 0.03}]
+      - id: SA-G2
+        reason: "Red covers less than 10% of the body"
+        source: S1
+        ref: "Sanke rule 1"
+        basis: adapted
+        note: "Plain white or pale fish are removed."
+        all: [{feature: red_cov, op: "<", value: 0.10}]
+      - id: SA-G3
+        reason: "Many small scattered sumi spots (gravel sumi)"
+        source: S1
+        ref: "Sanke rule 8"
+        basis: adapted
+        note: "Gravel-type sumi on a white body is removed."
+        all: [{feature: black_small_blobs, op: ">", value: 8}]
+    scores:
+      - id: SA-S1
+        feature: red_cov
+        shape: [0.10, 0.20, 0.45, 0.70]
+        weight: 0.15
+        source: "S1, S9"
+        ref: "S1 Sanke rule 4; S9 a Sanke is judged as a Kohaku first"
+        basis: adapted
+        note: "Clear red pattern."
+      - id: SA-S2
+        feature: black_cov
+        shape: [0.03, 0.08, 0.30, 0.50]
+        weight: 0.15
+        source: S1
+        ref: "Sanke rule 4"
+        basis: adapted
+        note: "Red and black pattern on a white base."
+      - id: SA-S3
+        feature: black_head_cov
+        shape: [-.inf, -.inf, 0.02, 0.15]
+        weight: 0.15
+        source: S3
+        ref: "No sumi on a Sanke head"
+        basis: source
+        note: "Sumi on the head lowers the score (it points to a Showa)."
+      - id: SA-S4
+        feature: black_lat_off
+        shape: [-.inf, -.inf, 0.30, 0.70]
+        weight: 0.10
+        source: "S1, S3"
+        ref: "S1 rule 6 (uniform sumi); S3 sumi evenly peppered"
+        basis: adapted
+        note: "Sumi should be spread evenly, not all on one side."
+      - id: SA-S5
+        feature: black_small_blobs
+        shape: [-.inf, -.inf, 2, 8]
+        weight: 0.10
+        source: S1
+        ref: "Sanke rule 8"
+        basis: adapted
+        note: "Fewer scattered sumi spots scores higher."
+      - id: SA-S6
+        feature: red_t_off
+        shape: [-.inf, -.inf, 0.15, 0.40]
+        weight: 0.10
+        source: "S1, S9"
+        ref: "Kohaku rule 5 applied to Sanke"
+        basis: adapted
+        note: "Red pattern balanced along the body."
+      - id: SA-S7
+        feature: red_depth
+        shape: [0.45, 0.70, .inf, .inf]
+        weight: 0.10
+        source: S1
+        ref: "Summary (scarlet red)"
+        basis: adapted
+        note: "Deep red."
+      - id: SA-S8
+        feature: white_purity
+        shape: [0.30, 0.60, .inf, .inf]
+        weight: 0.10
+        source: S1
+        ref: "Summary (snow-white base)"
+        basis: adapted
+        note: "Clean white."
+      - id: SA-S9
+        feature: red_lat_off
+        shape: [-.inf, -.inf, 0.20, 0.60]
+        weight: 0.05
+        source: S9
+        ref: "Kohaku balance applied to Sanke"
+        basis: adapted
+        note: "Red balanced left and right."
+
+  showa:
+    gates:
+      - id: SH-G1
+        reason: "No white base (grey body)"
+        source: S1
+        ref: "Showa rule 3"
+        basis: source
+        note: "A body with almost no white is removed."
+        all: [{feature: white_cov, op: "<", value: 0.05}]
+      - id: SH-G2
+        reason: "Too little sumi"
+        source: S1
+        ref: "Showa rule 8"
+        basis: adapted
+        note: "Showa with little black are removed (unless the black quality is exceptional, which we cannot test)."
+        all: [{feature: black_cov, op: "<", value: 0.10}]
+    scores:
+      - id: SH-S1
+        feature: black_cov
+        shape: [0.10, 0.20, 0.50, 0.75]
+        weight: 0.20
+        source: "S1, S3"
+        ref: "S1 rule 8; S3 black-based variety"
+        basis: adapted
+        note: "Strong black pattern."
+      - id: SH-S2
+        feature: black_head_cov
+        shape: [0.0, 0.15, .inf, .inf]
+        weight: 0.20
+        source: "S1, S3"
+        ref: "S1 rule 9 (sumi on head); S3 sumi almost always on the head"
+        basis: source
+        note: "Sumi on the head raises the score."
+      - id: SH-S3
+        feature: black_span
+        shape: [0.30, 0.60, .inf, .inf]
+        weight: 0.15
+        source: S3
+        ref: "Sumi wraps around the body past the lateral line"
+        basis: adapted
+        note: "Sumi that reaches down both sides of the body."
+      - id: SH-S4
+        feature: red_cov
+        shape: [0.05, 0.10, 0.35, 0.60]
+        weight: 0.15
+        source: S1
+        ref: "Showa rule 6"
+        basis: adapted
+        note: "Red present in the pattern."
+      - id: SH-S5
+        feature: white_cov
+        shape: [0.05, 0.12, .inf, .inf]
+        weight: 0.10
+        source: "S1, S3"
+        ref: "S1 rule 3; S3 less white than Kohaku or Sanke"
+        basis: adapted
+        note: "Some white is needed, but less than on Kohaku or Sanke."
+      - id: SH-S6
+        feature: black_depth
+        shape: [0.30, 0.50, .inf, .inf]
+        weight: 0.10
+        source: "S1, S2"
+        ref: "S1 summary (jet black); S2 black must be glossy"
+        basis: adapted
+        note: "Deep black scores higher than grey."
+      - id: SH-S7
+        feature: black_lat_off
+        shape: [-.inf, -.inf, 0.30, 0.70]
+        weight: 0.10
+        source: S1
+        ref: "Summary (left-right balance)"
+        basis: adapted
+        note: "Sumi balanced between left and right."
+
+  hi_utsuri:
+    # S4 gives appreciation points but no explicit cull rules, so there are no gates for the Utsuri varieties.
+    gates: []
+    scores:
+      - id: HU-S1
+        feature: black_cov
+        shape: [0.25, 0.40, 0.65, 0.85]
+        weight: 0.15
+        source: "S4, S6"
+        ref: "S4 balance of the two colours; S6 about 40% sumi on modern fish"
+        basis: adapted
+        note: "Black and red evenly balanced. The 40% figure comes from a low-confidence source."
+      - id: HU-S2
+        feature: black_lat_off
+        shape: [-.inf, -.inf, 0.25, 0.60]
+        weight: 0.10
+        source: S4
+        ref: "Colours evenly distributed"
+        basis: adapted
+        note: "Sumi balanced left and right."
+      - id: HU-S3
+        feature: black_t_off
+        shape: [-.inf, -.inf, 0.15, 0.40]
+        weight: 0.10
+        source: S4
+        ref: "Colours evenly distributed"
+        basis: adapted
+        note: "Sumi balanced along the body."
+      - id: HU-S4
+        feature: black_small_blobs
+        shape: [-.inf, -.inf, 3, 10]
+        weight: 0.15
+        source: S4
+        ref: "Jami (speckles) are partly forgiven on Hi Utsuri"
+        basis: adapted
+        note: "Fewer speckles scores higher; the tolerance is wider than for Shiro Utsuri."
+      - id: HU-S5
+        feature: black_depth
+        shape: [0.30, 0.50, .inf, .inf]
+        weight: 0.15
+        source: S4
+        ref: "Sumi depth and lacquer-like quality"
+        basis: adapted
+        note: "Deep black."
+      - id: HU-S6
+        feature: red_depth
+        shape: [0.45, 0.70, .inf, .inf]
+        weight: 0.15
+        source: S4
+        ref: "Hi must be as red as possible"
+        basis: adapted
+        note: "Deep red."
+      - id: HU-S7
+        feature: black_head_cov
+        shape: [0.10, 0.25, 0.60, 0.90]
+        weight: 0.10
+        source: S4
+        ref: "Menware (sumi dividing the face)"
+        basis: adapted
+        note: "Some sumi on the head; a fully black head scores lower."
+      - id: HU-S8
+        feature: black_tail_cov
+        shape: [-.inf, -.inf, 0.50, 0.95]
+        weight: 0.10
+        source: S4
+        ref: "Odome (tail stop)"
+        basis: adapted
+        note: "Sumi running all the way to the tail scores lower."
+
+  shiro_utsuri:
+    gates: []
+    scores:
+      - id: SU-S1
+        feature: black_cov
+        shape: [0.25, 0.40, 0.60, 0.80]
+        weight: 0.15
+        source: "S4, S6"
+        ref: "S4 balance of the two colours; S6 about 40% sumi on modern fish"
+        basis: adapted
+        note: "Black and white evenly balanced. The 40% figure comes from a low-confidence source."
+      - id: SU-S2
+        feature: black_lat_off
+        shape: [-.inf, -.inf, 0.25, 0.60]
+        weight: 0.10
+        source: S4
+        ref: "Colours evenly distributed"
+        basis: adapted
+        note: "Sumi balanced left and right."
+      - id: SU-S3
+        feature: black_t_off
+        shape: [-.inf, -.inf, 0.15, 0.40]
+        weight: 0.10
+        source: S4
+        ref: "Colours evenly distributed"
+        basis: adapted
+        note: "Sumi balanced along the body."
+      - id: SU-S4
+        feature: black_small_blobs
+        shape: [-.inf, -.inf, 1, 5]
+        weight: 0.15
+        source: S4
+        ref: "Jami (speckles) are a huge disadvantage in Shiro Utsuri"
+        basis: adapted
+        note: "Speckles lower the score strongly."
+      - id: SU-S5
+        feature: black_depth
+        shape: [0.30, 0.50, .inf, .inf]
+        weight: 0.15
+        source: S4
+        ref: "Sumi depth and lacquer-like quality"
+        basis: adapted
+        note: "Deep black."
+      - id: SU-S6
+        feature: white_purity
+        shape: [0.30, 0.60, .inf, .inf]
+        weight: 0.15
+        source: S4
+        ref: "Shiro must be snow white"
+        basis: adapted
+        note: "Clean white without tint."
+      - id: SU-S7
+        feature: black_head_cov
+        shape: [0.10, 0.25, 0.60, 0.90]
+        weight: 0.10
+        source: S4
+        ref: "Menware (sumi dividing the face)"
+        basis: adapted
+        note: "Some sumi on the head; a fully black head scores lower."
+      - id: SU-S8
+        feature: black_tail_cov
+        shape: [-.inf, -.inf, 0.50, 0.95]
+        weight: 0.10
+        source: S4
+        ref: "Odome (tail stop)"
+        basis: adapted
+        note: "Sumi running all the way to the tail scores lower."
+
+  asagi:
+    gates:
+      - id: AS-G1
+        reason: "Very little blue on the body"
+        source: "S1, S10"
+        ref: "S1 Asagi rules 3 and 4; S10 net and blue are still faint on tosai"
+        basis: adapted
+        note: "The cut-off is kept low because tosai Asagi are not yet fully coloured."
+        all: [{feature: blue_cov, op: "<", value: 0.10}]
+    scores:
+      - id: AS-S1
+        feature: blue_cov
+        shape: [0.10, 0.25, .inf, .inf]
+        weight: 0.40
+        source: "S5, S1"
+        ref: "S5 even blue scales; S1 rules 3 and 4"
+        basis: adapted
+        note: "More blue on the back scores higher."
+      - id: AS-S2
+        feature: blue_lat_off
+        shape: [-.inf, -.inf, 0.25, 0.55]
+        weight: 0.15
+        source: S5
+        ref: "Even coverage of blue scales"
+        basis: adapted
+        note: "Blue should be balanced left and right."
+      - id: AS-S3
+        feature: blue_t_off
+        shape: [-.inf, -.inf, 0.15, 0.40]
+        weight: 0.15
+        source: S5
+        ref: "Complete, even coverage along the body"
+        basis: adapted
+        note: "Blue should run along the whole body."
+      - id: AS-S4
+        feature: black_head_cov
+        shape: [-.inf, -.inf, 0.02, 0.15]
+        weight: 0.15
+        source: S7
+        ref: "Clean, blemish-free head"
+        basis: adapted
+        note: "Dark marks on the head lower the score."
+      - id: AS-S5
+        feature: red_lat_off
+        shape: [-.inf, -.inf, 0.25, 0.60]
+        weight: 0.15
+        source: S5
+        ref: "Red markings ideally symmetrical"
+        basis: adapted
+        note: "Red balanced between left and right."

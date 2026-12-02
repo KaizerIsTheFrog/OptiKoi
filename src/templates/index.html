@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OptiKoi - Tosai Selection</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>OptiKoi</h1>
+    <span class="sub">Automatic selection for young koi (tosai)</span>
+  </div>
+  <span id="status" class="pill">Loading...</span>
+</header>
+
+<main>
+  <!-- ------------------------------------------------------------ camera -->
+  <section class="card" id="camera-card">
+    <h2>Camera</h2>
+    <div class="controls">
+      <label>Source
+        <select id="source">
+          <option value="laptop">Laptop camera</option>
+          <option value="pi">Raspberry Pi camera</option>
+          <option value="upload">Upload image</option>
+        </select>
+      </label>
+      <label id="device-wrap">Device
+        <select id="device"></select>
+      </label>
+      <label id="pi-wrap" hidden>Pi address
+        <input id="pi-url" type="text" placeholder="http://raspberrypi.local:8000">
+      </label>
+      <label id="upload-wrap" hidden>Image file
+        <input id="file" type="file" accept="image/*">
+      </label>
+    </div>
+
+    <div class="preview">
+      <video id="video" autoplay playsinline muted></video>
+      <img id="pi-preview" alt="Raspberry Pi preview" hidden>
+      <img id="upload-preview" alt="Selected image" hidden>
+      <div id="preview-msg" class="preview-msg" hidden></div>
+    </div>
+
+    <button id="capture" class="primary">Capture &amp; analyse <kbd>Space</kbd></button>
+  </section>
+
+  <!-- ------------------------------------------------------------ result -->
+  <section class="card" id="result-card">
+    <h2>Result <span id="result-id" class="muted"></span></h2>
+    <div id="result-empty" class="muted empty">Capture a fish to see its variety and grade.</div>
+
+    <div id="result" hidden>
+      <div class="headline">
+        <div class="hl-box">
+          <div class="label">Variety</div>
+          <div id="r-variety" class="big"></div>
+          <div id="r-variety-sub" class="muted small"></div>
+        </div>
+        <div class="hl-box">
+          <div class="label">Grade</div>
+          <div id="r-grade" class="grade"></div>
+          <div id="r-grade-sub" class="muted small"></div>
+        </div>
+      </div>
+
+      <div id="r-alerts"></div>
+
+      <div class="scores">
+        <div class="score-row"><span>Total score</span><div class="bar"><div id="b-total"></div><i id="m-B"></i><i id="m-A"></i></div><b id="v-total"></b></div>
+        <div class="score-row"><span>Pattern</span><div class="bar"><div id="b-pattern"></div></div><b id="v-pattern"></b></div>
+        <div class="score-row"><span>Proportion</span><div class="bar"><div id="b-prop"></div></div><b id="v-prop"></b></div>
+        <div class="muted small" id="r-ratio"></div>
+      </div>
+
+      <div class="result-img">
+        <img id="r-image" alt="analysed image">
+        <div class="toggle">
+          <button type="button" data-view="overlay" class="on">Analysis</button>
+          <button type="button" data-view="original">Original</button>
+        </div>
+        <div class="legend small">
+          <span><i style="background:#f00"></i>red</span><span><i style="background:#0ff"></i>white</span>
+          <span><i style="background:#f0f"></i>black (sumi)</span><span><i style="background:#08f"></i>blue</span>
+          <span><i style="background:#0f0"></i>outline</span>
+        </div>
+      </div>
+
+      <details id="r-breakdown">
+        <summary>Score breakdown</summary>
+        <table class="components">
+          <thead><tr><th>Rule</th><th>What is measured</th><th>Value</th><th>Score</th><th>Weight</th></tr></thead>
+          <tbody id="r-components"></tbody>
+        </table>
+      </details>
+
+      <form id="override" class="override">
+        <h3>Manual override</h3>
+        <div class="controls">
+          <label>Variety <select id="o-variety"></select></label>
+          <label>Grade <select id="o-grade"></select></label>
+        </div>
+        <label class="wide">Reason <input id="o-note" type="text" placeholder="e.g. sumi on head, this is a Showa"></label>
+        <div class="buttons">
+          <button type="submit" class="primary">Save override</button>
+          <button type="button" id="o-reset" hidden>Reset to system result</button>
+        </div>
+        <div class="muted small">Changing the variety re-grades the fish with that variety's rules.</div>
+      </form>
+    </div>
+  </section>
+</main>
+
+<!-- -------------------------------------------------------------- history -->
+<section class="card" id="history-card">
+  <div class="history-head">
+    <h2>History</h2>
+    <div id="h-summary" class="small"></div>
+    <a class="btn" href="/api/history.csv">Export CSV</a>
+  </div>
+  <div class="table-wrap">
+    <table class="history">
+      <thead><tr><th></th><th>#</th><th>Time</th><th>Source</th><th>Variety</th><th>Grade</th><th>Score</th><th>Override</th><th></th></tr></thead>
+      <tbody id="h-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<canvas id="canvas" hidden></canvas>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

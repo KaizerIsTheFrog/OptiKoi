@@ -3,9 +3,12 @@
 Keypoint order (must match your Roboflow skeleton):
     0 snout, 1 head_end, 2 midpoint, 3 tail_base, 4 tail_tip
 
+Proportion settings (target ratio, tolerance, quality limits) are read from the
+`proportion:` section of grader_config.yaml.
+
 Batch evaluation (ground truth = name of the image's parent folder):
-    python pipeline.py --seg models/seg_best.pt --pose models/pose_best.pt \
-        --images data/demo_images --out outputs/uat.csv --save-overlays outputs/overlays
+    python pipeline.py --seg ../models/seg_best.pt --pose ../models/key_best.pt \
+        --images ../dataset/Test --out ../outputs/uat.csv --save-overlays ../outputs/overlays
 """
 import argparse
 import csv
@@ -14,14 +17,28 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import yaml
 from ultralytics import YOLO
 
-KPT_CONF_MIN = 0.5      # every keypoint must be at least this confident
-STRAIGHT_MIN = 0.90     # snout->tail_base distance / path length along the body
-RATIO_RANGE = (4.0, 5.0)
-RATIO_PLAUSIBLE = (2.5, 8.0)   # outside this the keypoints are almost certainly wrong
 IGNORE_CLASSES = {"fish"}      # generic classes that are not a variety
 SNOUT, HEAD_END, MID, TAIL_BASE, TAIL_TIP = range(5)
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+# Used only for keys missing from the yaml `proportion:` section.
+PROPORTION_DEFAULTS = {
+    "ratio_range": [4.0, 5.0],      # whole length (snout -> tail base) / head length
+    "tolerance": 1.5,               # score falls to 0 this far outside ratio_range
+    "plausible_range": [2.5, 8.0],  # outside this the keypoints are almost certainly wrong
+    "kpt_conf_min": 0.5,            # every keypoint must be at least this confident
+    "straight_min": 0.90,           # snout->tail_base distance / path length along the body
+}
+
+
+def load_proportion_cfg(config_path):
+    """Read the `proportion:` section of grader_config.yaml, filling in defaults."""
+    with open(config_path, encoding="utf-8") as fh:
+        section = (yaml.safe_load(fh) or {}).get("proportion", {}) or {}
+    return {**PROPORTION_DEFAULTS, **section}
 
 
 def _norm(name):
@@ -34,8 +51,9 @@ def _d(a, b):
 
 
 def measure(kpts):
-    """kpts: (5, 2) array. Body length = path snout -> head_end -> midpoint -> tail_base
-    (tail_tip is not part of the ratio). Returns ratio, straightness, head, body."""
+    """kpts: (5, 2) array. Head : whole length to the tail base, e.g. 1:4 -> ratio 4.
+    Whole length = path snout -> head_end -> midpoint -> tail_base (tail fin excluded).
+    Returns ratio (whole length / head length), straightness, head, body."""
     path = [kpts[SNOUT], kpts[HEAD_END], kpts[MID], kpts[TAIL_BASE]]
     body = sum(_d(path[i], path[i + 1]) for i in range(len(path) - 1))
     head = _d(kpts[SNOUT], kpts[HEAD_END])
@@ -44,7 +62,7 @@ def measure(kpts):
     return body / head, _d(kpts[SNOUT], kpts[TAIL_BASE]) / body, head, body
 
 
-def proportion_score(ratio, lo=RATIO_RANGE[0], hi=RATIO_RANGE[1], tolerance=1.5):
+def proportion_score(ratio, lo, hi, tolerance):
     """1.0 inside [lo, hi], linearly down to 0 at `tolerance` outside it."""
     if ratio is None:
         return None
@@ -53,10 +71,13 @@ def proportion_score(ratio, lo=RATIO_RANGE[0], hi=RATIO_RANGE[1], tolerance=1.5)
 
 
 class OptiKoi:
-    def __init__(self, seg_weights, pose_weights, conf=0.25):
+    def __init__(self, seg_weights, pose_weights, proportion_cfg, conf=0.25):
+        """proportion_cfg: the `proportion:` section of grader_config.yaml
+        (see load_proportion_cfg)."""
         self.seg = YOLO(seg_weights)
         self.pose = YOLO(pose_weights)
         self.conf = conf
+        self.prop = {**PROPORTION_DEFAULTS, **proportion_cfg}
 
     def analyze(self, img):
         out = {"variety": None, "variety_conf": 0.0, "ratio": None, "straightness": None,
@@ -93,13 +114,16 @@ class OptiKoi:
             out["issues"].append(f"expected 5 keypoints, got {len(kxy)}")
             return out
 
+        P = self.prop
         ratio, straight, _, _ = measure(kxy)
-        out.update(ratio=ratio, straightness=straight, proportion_score=proportion_score(ratio))
-        if kcf.min() < KPT_CONF_MIN:
+        out.update(ratio=ratio, straightness=straight,
+                   proportion_score=proportion_score(ratio, *P["ratio_range"], P["tolerance"]))
+        if kcf.min() < P["kpt_conf_min"]:
             out["issues"].append("low keypoint confidence")
-        if straight is not None and straight < STRAIGHT_MIN:
+        if straight is not None and straight < P["straight_min"]:
             out["issues"].append("fish bent / not straight")
-        if ratio is not None and not (RATIO_PLAUSIBLE[0] <= ratio <= RATIO_PLAUSIBLE[1]):
+        lo, hi = P["plausible_range"]
+        if ratio is not None and not (lo <= ratio <= hi):
             out["issues"].append("implausible ratio (check keypoint order)")
         out["quality_ok"] = not out["issues"]
         return out
@@ -131,11 +155,12 @@ def main():
     ap.add_argument("--images", required=True)
     ap.add_argument("--out", default="outputs/uat.csv")
     ap.add_argument("--save-overlays", default=None)
+    ap.add_argument("--config", default=str(Path(__file__).with_name("grader_config.yaml")))
     a = ap.parse_args()
 
-    koi = OptiKoi(a.seg, a.pose)
+    koi = OptiKoi(a.seg, a.pose, load_proportion_cfg(a.config))
     known = {_norm(n): n for n in koi.seg.names.values() if _norm(n) not in IGNORE_CLASSES}
-    files = sorted(p for p in Path(a.images).rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
+    files = sorted(p for p in Path(a.images).rglob("*") if p.suffix.lower() in IMAGE_EXTS)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     if a.save_overlays:
         Path(a.save_overlays).mkdir(parents=True, exist_ok=True)
