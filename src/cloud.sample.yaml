@@ -1,0 +1,9 @@
+# OptiKoi record upload. Copy this file to  cloud.yaml  (same folder) and fill it in.
+# cloud.yaml is git-ignored because it contains the API key - do not commit it.
+# Delete cloud.yaml (or set enabled: false) to run without uploading.
+
+enabled: true
+url: https://youcanyouup.com.my/optikoi          # folder where server/optikoi was uploaded
+api_key: PASTE_THE_SAME_KEY_AS_IN_config.php  # must match api_key in config.php on the server
+device_id: laptop-demo                        # name shown on the server for records from this machine
+interval_seconds: 30                          # retry interval when the internet / server is unavailable

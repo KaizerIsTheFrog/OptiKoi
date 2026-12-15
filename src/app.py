@@ -12,6 +12,9 @@ Camera sources (chosen on the page):
   - Upload image    pick an image file.
 
 History (images, overlays, SQLite database) is stored in outputs/app/.
+
+Upload to the record server (optional): copy cloud.sample.yaml to cloud.yaml and fill it in.
+Records are then uploaded in the background (see cloud_sync.py); use --no-cloud to switch it off.
 """
 import argparse
 import csv
@@ -21,6 +24,7 @@ import sqlite3
 import threading
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -28,6 +32,7 @@ import cv2
 import numpy as np
 from flask import Flask, Response, jsonify, render_template, request, send_from_directory
 
+from cloud_sync import CloudSync, load_cloud_config
 from grader import OVERLAY_BGR, _feature_text, _norm, evaluate, load_config
 from pipeline import IGNORE_CLASSES, OptiKoi
 
@@ -61,6 +66,25 @@ CREATE TABLE IF NOT EXISTS history (
     ovr_ts TEXT,
     ovr_detail TEXT
 )"""
+
+
+def migrate(con):
+    """Columns for cloud upload: uid (global id), rev (bumped on every change), synced_rev (last uploaded rev).
+    Works on history databases created before cloud upload existed."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(history)")}
+    for name, ddl in (("uid", "TEXT"), ("rev", "INTEGER NOT NULL DEFAULT 1"),
+                      ("synced_rev", "INTEGER NOT NULL DEFAULT 0")):
+        if name not in cols:
+            con.execute(f"ALTER TABLE history ADD COLUMN {name} {ddl}")
+    for (rid,) in con.execute("SELECT id FROM history WHERE uid IS NULL").fetchall():
+        con.execute("UPDATE history SET uid = ? WHERE id = ?", (str(uuid.uuid4()), rid))
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_history_uid ON history(uid)")
+    con.execute("CREATE TABLE IF NOT EXISTS sync_deletes (uid TEXT PRIMARY KEY)")
+
+
+def cloud_kick():
+    if S.get("cloud"):
+        S["cloud"].kick()
 
 
 class ApiError(Exception):
@@ -150,6 +174,7 @@ def record(row):
     d["final_variety"] = d["ovr_variety"] or d["pred_variety"]
     d["final_grade"] = d["ovr_grade"] or d["system_grade"]
     d["overridden"] = bool(d["ovr_variety"] or d["ovr_grade"])
+    d["cloud"] = (("synced" if d["rev"] == d["synced_rev"] else "pending") if S.get("cloud") else None)
     return d
 
 
@@ -227,11 +252,12 @@ def api_analyze():
     with db() as con:
         cur = con.execute(
             "INSERT INTO history (ts, source, image, overlay, pred_variety, variety_conf, pred_grade, "
-            "total, pattern, proportion, ratio, detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "total, pattern, proportion, ratio, detail, uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (now.isoformat(timespec="seconds"), source, f"{stem}.jpg", f"{stem}.jpg", r["variety"],
              detail["variety_conf"], grade_label, detail["total"], detail["pattern"],
-             detail["proportion_score"], detail["ratio"], json.dumps(detail)))
+             detail["proportion_score"], detail["ratio"], json.dumps(detail), str(uuid.uuid4())))
         rid = cur.lastrowid
+    cloud_kick()
     return jsonify(record(get_row(rid)))
 
 
@@ -280,10 +306,11 @@ def api_override(rid):
         raise ApiError("That is already the system's grade")
 
     with db() as con:
-        con.execute("UPDATE history SET ovr_variety=?, ovr_grade=?, ovr_note=?, ovr_ts=?, ovr_detail=? "
-                    "WHERE id=?",
+        con.execute("UPDATE history SET ovr_variety=?, ovr_grade=?, ovr_note=?, ovr_ts=?, ovr_detail=?, "
+                    "rev=rev+1 WHERE id=?",
                     (variety, grade_, note, datetime.now().isoformat(timespec="seconds"),
                      json.dumps(ovr_detail) if ovr_detail else None, rid))
+    cloud_kick()
     return jsonify(record(get_row(rid)))
 
 
@@ -292,7 +319,8 @@ def api_override_reset(rid):
     get_row(rid)
     with db() as con:
         con.execute("UPDATE history SET ovr_variety=NULL, ovr_grade=NULL, ovr_note=NULL, ovr_ts=NULL, "
-                    "ovr_detail=NULL WHERE id=?", (rid,))
+                    "ovr_detail=NULL, rev=rev+1 WHERE id=?", (rid,))
+    cloud_kick()
     return jsonify(record(get_row(rid)))
 
 
@@ -305,7 +333,23 @@ def api_delete(rid):
         p.unlink(missing_ok=True)
     with db() as con:
         con.execute("DELETE FROM history WHERE id=?", (rid,))
+        if S.get("cloud"):  # remove it from the server too (on the next upload)
+            con.execute("INSERT OR IGNORE INTO sync_deletes (uid) VALUES (?)", (row["uid"],))
+    cloud_kick()
     return jsonify(ok=True)
+
+
+@app.get("/api/sync")
+def api_sync_status():
+    return jsonify(S["cloud"].status() if S.get("cloud") else {"enabled": False})
+
+
+@app.post("/api/sync")
+def api_sync_now():
+    if not S.get("cloud"):
+        raise ApiError("Cloud upload is not configured (see src/cloud.sample.yaml)")
+    S["cloud"].kick()
+    return jsonify(S["cloud"].status())
 
 
 @app.get("/api/history.csv")
@@ -336,6 +380,8 @@ def main():
     ap.add_argument("--store", default=str(ROOT / "outputs" / "app"), help="where history is saved")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=5000)
+    ap.add_argument("--cloud-config", default=str(SRC / "cloud.yaml"), help="record upload settings")
+    ap.add_argument("--no-cloud", action="store_true", help="do not upload records")
     a = ap.parse_args()
 
     store = Path(a.store)
@@ -350,6 +396,19 @@ def main():
     S["lock"] = threading.Lock()
     with db() as con:
         con.execute(SCHEMA)
+        migrate(con)
+
+    cloud_cfg = None if a.no_cloud else load_cloud_config(a.cloud_config)
+    if cloud_cfg:
+        S["cloud"] = CloudSync(cloud_cfg, store, db, record)
+        try:
+            n = S["cloud"].test()["records"]
+            print(f"cloud upload: connected to {cloud_cfg['url']} ({n} records on the server)")
+        except Exception as e:  # noqa: BLE001 - still start; uploads are retried in the background
+            print(f"cloud upload: cannot reach the server yet ({e}); will keep retrying")
+        S["cloud"].start()
+    else:
+        print("cloud upload: off (no cloud.yaml)")
 
     print(f"OptiKoi UI: http://localhost:{a.port}")
     app.run(host=a.host, port=a.port, threaded=True, debug=False)

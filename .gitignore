@@ -5,3 +5,13 @@ __pycache__/
 *.pyc
 .venv/
 .env
+
+# secrets: API key / database passwords
+src/cloud.yaml
+server/optikoi/config.php
+# fish photos uploaded to the server
+server/optikoi/uploads/*
+!server/optikoi/uploads/.htaccess
+
+# upload bundle for cPanel (rebuild with: Compress-Archive server\optikoi optikoi.zip -Force)
+optikoi.zip

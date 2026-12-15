@@ -278,7 +278,7 @@ async function loadHistory() {
     const det = r.ovr_detail || r.detail;
     return `<tr data-id="${r.id}" class="${current && current.id === r.id ? "sel" : ""}">
       <td><img class="thumb" src="${esc(r.image_url)}" alt="" loading="lazy"></td>
-      <td>${r.id}</td><td>${esc(r.ts.replace("T", " "))}</td><td>${esc(r.source)}</td>
+      <td>${r.id}${cloudMark(r)}</td><td>${esc(r.ts.replace("T", " "))}</td><td>${esc(r.source)}</td>
       <td>${variety}</td><td>${grade}</td><td>${fx(det.total)}</td>
       <td>${r.overridden ? `<span title="${esc(r.ovr_note || "")}">&#9998; manual</span>` : ""}</td>
       <td><button class="link del" data-del="${r.id}" title="Delete">&#10005;</button></td></tr>`;
@@ -306,6 +306,39 @@ async function onHistoryClick(ev) {
   view = "overlay";
   showResult(await api(`/api/history/${tr.dataset.id}`));
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// -------------------------------------------------------------------- cloud
+const cloudBtn = $("#cloud");
+let cloudPending = null;
+
+async function refreshCloud() {
+  let s;
+  try { s = await api("/api/sync"); } catch { return; }
+  if (!s.enabled) { cloudBtn.hidden = true; return; }
+  cloudBtn.hidden = false;
+  if (s.last_error) {
+    cloudBtn.textContent = `Cloud: offline, ${s.pending} waiting`;
+    cloudBtn.className = "pill err";
+    cloudBtn.title = `${s.last_error}\nRetrying automatically. Click to retry now.`;
+  } else if (s.pending) {
+    cloudBtn.textContent = `Cloud: uploading ${s.pending}...`;
+    cloudBtn.className = "pill busy";
+    cloudBtn.title = "Click to upload now";
+  } else {
+    cloudBtn.textContent = "Cloud: up to date";
+    cloudBtn.className = "pill ok";
+    cloudBtn.title = `${s.url} (device ${s.device_id})${s.last_ok ? `\nLast upload ${s.last_ok}` : ""}`;
+  }
+  if (cloudPending !== null && cloudPending !== s.pending) loadHistory().catch(() => {});
+  cloudPending = s.pending;
+}
+
+function cloudMark(r) {
+  if (!r.cloud) return "";
+  return r.cloud === "synced"
+    ? `<span class="cloud-mark synced" title="Uploaded to the server">&#9729;</span>`
+    : `<span class="cloud-mark pending" title="Waiting to upload">&#8987;</span>`;
 }
 
 // --------------------------------------------------------------------- init
@@ -357,6 +390,12 @@ async function init() {
 
   await loadHistory().catch((e) => setStatus(`History: ${e.message}`, "err"));
   setStatus("Ready", "ok");
+  cloudBtn.addEventListener("click", async () => {
+    try { await api("/api/sync", { method: "POST" }); } catch (e) { setStatus(e.message, "err"); }
+    setTimeout(refreshCloud, 1500);
+  });
+  refreshCloud();
+  setInterval(refreshCloud, 4000);
   const linked = location.hash.match(/^#(\d+)$/);   // e.g. http://localhost:5000/#12 opens item 12
   if (linked) api(`/api/history/${linked[1]}`).then(showResult).catch(() => {});
   // not awaited: the camera permission prompt must not block the rest of the page

@@ -23,6 +23,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:
 .pill.ok { background: #e5f6ec; color: var(--A); }
 .pill.busy { background: #fff4dc; color: var(--B); }
 .pill.err { background: #fde8e8; color: var(--Cull); }
+.header-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+button.pill { border: 0; cursor: pointer; font: inherit; font-size: 13px; flex-shrink: 0; max-width: none; }
+.cloud-mark { font-size: 12px; margin-left: 4px; }
+.cloud-mark.pending { color: var(--B); }
+.cloud-mark.synced { color: var(--A); }
 
 .controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
